@@ -11,3 +11,21 @@ def test_reject_url_with_path():
 
 def test_reject_empty_allowlist():
     with pytest.raises(ValueError): analyze({"assets":[]},{"allow_hosts":[]})
+
+
+def test_reject_url_instead_of_bare_host():
+    with pytest.raises(ValueError):
+        host("https://example.com")
+
+def test_normalizes_idn_and_trailing_dot():
+    assert host("BÜCHER.example.") == "xn--bcher-kva.example"
+
+def test_rejects_invalid_dns_label():
+    with pytest.raises(ValueError):
+        host("-bad.example")
+
+def test_output_is_independent_of_input_order():
+    scope = {"allow_hosts": ["a.example", "b.example"]}
+    left = analyze({"assets": [{"host": "b.example"}, {"host": "a.example"}]}, scope)
+    right = analyze({"assets": [{"host": "a.example"}, {"host": "b.example"}]}, scope)
+    assert left == right
