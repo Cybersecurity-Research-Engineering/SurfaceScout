@@ -43,7 +43,7 @@ def analyze(inventory: dict, scope: dict) -> dict:
 def main() -> int:
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--inventory",required=True); p.add_argument("--scope",required=True); p.add_argument("--out"); a=p.parse_args()
     try:
-        out=json.dumps(analyze(load(a.inventory),load(a.scope)),indent=2,sort_keys=True)+"\\n"
+        out=json.dumps(analyze(load(a.inventory),load(a.scope)),indent=2,sort_keys=True)+"\n"
         if a.out: Path(a.out).write_text(out,encoding="utf-8")
         else: print(out,end="")
         return 0
