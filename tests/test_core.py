@@ -493,3 +493,9 @@ def test_private_output_is_mode_0600_and_never_overwrites(tmp_path):
     with pytest.raises(FileExistsError):
         _write_private_output(path, '{"changed": true}\n')
     assert path.read_text(encoding="utf-8") == '{"ok": true}\n'
+
+
+def test_signed_manifest_rejects_unknown_fields_even_when_signed(monkeypatch):
+    manifest = make_signed_manifest(monkeypatch, deny_cdir=["8.8.4.0/24"])
+    with pytest.raises(ValueError, match="unsupported fields"):
+        verify_authorization(manifest)
