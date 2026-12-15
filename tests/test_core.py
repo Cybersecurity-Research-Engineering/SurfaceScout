@@ -454,3 +454,42 @@ def test_output_path_may_not_overwrite_audit_log():
     )
     with pytest.raises(ValueError, match="must not overwrite"):
         _validate_output_path(args)
+
+
+def test_existing_output_file_is_rejected_before_active_assessment(monkeypatch, tmp_path):
+    import surfacescout.cli as cli
+
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps({"assets": [{"host": "scan.example.org"}]}), encoding="utf-8")
+    output = tmp_path / "existing-report.json"
+    output.write_text("keep", encoding="utf-8")
+    audit = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "surface-scout", "--active",
+            "--inventory", str(inventory),
+            "--authorization", str(tmp_path / "authorization.json"),
+            "--audit-log", str(audit),
+            "--out", str(output),
+        ],
+    )
+    monkeypatch.setattr(
+        cli, "run_active",
+        lambda *args, **kwargs: pytest.fail("active assessment started before output preflight"),
+    )
+    assert cli.main() == 2
+    assert output.read_text(encoding="utf-8") == "keep"
+    assert not audit.exists()
+
+
+def test_private_output_is_mode_0600_and_never_overwrites(tmp_path):
+    import stat
+    from surfacescout.cli import _write_private_output
+
+    path = tmp_path / "private-report.json"
+    _write_private_output(path, '{"ok": true}\n')
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    with pytest.raises(FileExistsError):
+        _write_private_output(path, '{"changed": true}\n')
+    assert path.read_text(encoding="utf-8") == '{"ok": true}\n'
