@@ -161,6 +161,8 @@ def _unique_hosts(value: Any, field: str, *, required: bool = False) -> list[str
 def _unique_ips(value: Any, field: str) -> set[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     if not isinstance(value, list) or len(value) > 128:
         raise ValueError(f"authorization.{field} must be an array of at most 128 IP addresses")
+    if any(not isinstance(item, str) or not item for item in value):
+        raise ValueError(f"authorization.{field} must contain IP address strings")
     try:
         parsed = {ipaddress.ip_address(item) for item in value}
     except (ValueError, TypeError) as exc:
@@ -173,10 +175,18 @@ def _unique_ips(value: Any, field: str) -> set[ipaddress.IPv4Address | ipaddress
 def _unique_networks(value: Any, field: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
     if not isinstance(value, list) or len(value) > 64:
         raise ValueError(f"authorization.{field} must be an array of at most 64 CIDR networks")
+    if any(not isinstance(item, str) or not item for item in value):
+        raise ValueError(f"authorization.{field} must contain CIDR strings")
     try:
         parsed = [ipaddress.ip_network(item, strict=True) for item in value]
     except (ValueError, TypeError) as exc:
         raise ValueError(f"authorization.{field} contains an invalid CIDR network") from exc
+    if any(
+        (network.version == 4 and network.prefixlen < 24)
+        or (network.version == 6 and network.prefixlen < 64)
+        for network in parsed
+    ):
+        raise ValueError(f"authorization.{field} networks must be /24 or narrower for IPv4 and /64 or narrower for IPv6")
     if len(set(parsed)) != len(parsed):
         raise ValueError(f"authorization.{field} contains duplicates")
     return parsed
@@ -452,6 +462,11 @@ class AuditWriter:
 
     def __exit__(self, exc_type, exc, tb):
         if self._stream is not None:
+            if exc_type is not None:
+                try:
+                    self.write("run_failed", error=exc_type.__name__)
+                except OSError:
+                    pass
             self._stream.close()
             self._stream = None
 
@@ -498,6 +513,9 @@ def run_active(
             raise ValueError(f"assets[{index}].source must be text")
         selected.append((normalized, source))
 
+    if datetime.now(timezone.utc) >= policy["expires_at"]:
+        raise ValueError("authorization expired before assessment began")
+
     with AuditWriter(audit_path) as audit:
         audit.write(
             "run_started",
@@ -526,6 +544,8 @@ def run_active(
         probe_count = 0
 
         for target, source in in_scope:
+            if datetime.now(timezone.utc) >= policy["expires_at"]:
+                raise ValueError("authorization expired during assessment")
             if clock() - started > policy["max_runtime_seconds"]:
                 raise ValueError("authorization runtime budget exceeded")
             if dns_queries >= policy["max_dns_queries"]:
@@ -566,6 +586,8 @@ def run_active(
             dns_changed = False
             for address in initial:
                 for port in ports:
+                    if datetime.now(timezone.utc) >= policy["expires_at"]:
+                        raise ValueError("authorization expired during assessment")
                     if clock() - started > policy["max_runtime_seconds"]:
                         raise ValueError("authorization runtime budget exceeded")
                     if dns_queries >= policy["max_dns_queries"]:
