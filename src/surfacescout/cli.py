@@ -30,9 +30,12 @@ def host(value: str) -> str:
         raise ValueError("host must be non-empty text without surrounding whitespace")
     if "://" in value or any(char in value for char in "/\\?#@"):
         raise ValueError(f"expected a bare hostname, not a URL: {value}")
-    name = value.rstrip(".").lower()
+    trailing_dots = len(value) - len(value.rstrip("."))
+    if trailing_dots > 1:
+        raise ValueError("hostname may contain at most one trailing root dot")
+    name = value[:-1] if trailing_dots == 1 else value
     try:
-        name = name.encode("idna").decode("ascii")
+        name = name.encode("idna").decode("ascii").lower()
     except UnicodeError as exc:
         raise ValueError(f"invalid internationalized hostname: {value}") from exc
     if len(name) > 253 or not name:
