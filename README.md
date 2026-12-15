@@ -83,7 +83,7 @@ The documentation IP range above is illustrative and is not a routable assessmen
 - Ports are individually enumerated in signed `allow_ports`; deny ports take precedence. Wildcard or port-range expansion is not supported.
 - Maximum authorization limits are 32 hosts, 16 ports, 256 TCP probes, 512 resolver calls, 2 network operations per second, 3 seconds per TCP/TLS attempt and 120 seconds total.
 - No concurrency is used. Per-run limits may be lower than these hard maximums.
-- The audit log is created exclusively (existing files are never overwritten), uses mode 0600 where supported, and forms a SHA-256 hash chain. Each event is flushed to disk.
+- The audit log and report output are created exclusively (existing files are never overwritten), use mode 0600, and the audit log forms a SHA-256 hash chain. Each audit event is flushed to disk. Output-path checks occur before active network work.
 - The `--out` path cannot overwrite the inventory, authorization manifest, offline scope, or audit log.
 
 ### What active checks do
