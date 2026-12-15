@@ -223,6 +223,20 @@ def verify_authorization(
     """Verify the detached Ed25519 signature and enforce the signed scope."""
     if not isinstance(manifest, dict):
         raise ValueError("authorization manifest must be a JSON object")
+    allowed_fields = {
+        "schema_version", "authorization_id", "authorized_subject", "purpose",
+        "issued_at", "not_before", "expires_at", "allow_hosts", "deny_hosts",
+        "allow_ips", "deny_ips", "allow_cidrs", "deny_cidrs", "allow_ports",
+        "deny_ports", "tls_ports", "max_probes", "max_dns_queries",
+        "rate_limit_per_second", "connect_timeout_seconds", "max_runtime_seconds",
+        "signature",
+    }
+    unknown_fields = set(manifest) - allowed_fields
+    if unknown_fields:
+        raise ValueError(
+            "authorization manifest contains unsupported fields: "
+            + ", ".join(sorted(str(field) for field in unknown_fields))
+        )
     signature_text = manifest.get("signature")
     if not isinstance(signature_text, str) or not signature_text:
         raise ValueError("authorization manifest requires an Ed25519 signature")
