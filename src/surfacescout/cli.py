@@ -709,6 +709,26 @@ def _validate_output_path(args: argparse.Namespace) -> None:
         raise ValueError("--out must not overwrite an input file or the audit log")
 
 
+def _write_private_output(path: str | Path, output: str) -> None:
+    """Create a new private report file; never follow links or overwrite existing files."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_CLOEXEC"):
+        flags |= os.O_CLOEXEC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(path, flags, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as stream:
+            fd = -1
+            stream.write(output)
+            stream.flush()
+            os.fsync(stream.fileno())
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inventory", required=True)
@@ -737,7 +757,7 @@ def main() -> int:
             result = analyze(inventory, load(args.scope))
         output = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if args.out:
-            Path(args.out).write_text(output, encoding="utf-8")
+            _write_private_output(args.out, output)
         else:
             print(output, end="")
         return 0
