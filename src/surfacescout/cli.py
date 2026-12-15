@@ -719,7 +719,7 @@ def _write_private_output(path: str | Path, output: str) -> None:
     fd = os.open(path, flags, 0o600)
     try:
         os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
             fd = -1
             stream.write(output)
             stream.flush()
