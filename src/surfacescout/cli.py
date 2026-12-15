@@ -740,6 +740,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         _validate_output_path(args)
+        if args.out and Path(args.out).exists():
+            raise ValueError("--out must be a new file; existing report paths are never overwritten")
         inventory = load(args.inventory)
         if args.active:
             if args.scope:
