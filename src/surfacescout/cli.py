@@ -76,7 +76,7 @@ def load(path: str | Path, max_bytes: int = MAX_BYTES) -> dict[str, Any]:
 def host(value: str) -> str:
     if not isinstance(value, str) or not value or value != value.strip():
         raise ValueError("host must be non-empty text without surrounding whitespace")
-    if "://" in value or any(char in value for char in "/\\?#@[]"):
+    if "://" in value or any(char in value for char in "/\\?#@[]%"):
         raise ValueError(f"expected a bare hostname or IP address, not a URL: {value}")
 
     try:
@@ -276,7 +276,10 @@ def verify_authorization(
     allow_ports = _unique_ports(manifest.get("allow_ports"), "allow_ports", required=True)
     deny_ports = _unique_ports(manifest.get("deny_ports", []), "deny_ports")
     tls_ports = _unique_ports(manifest.get("tls_ports", []), "tls_ports")
-    if set(tls_ports) - (set(allow_ports) - set(deny_ports)):
+    effective_ports = set(allow_ports) - set(deny_ports)
+    if not effective_ports:
+        raise ValueError("authorization must allow at least one non-denied TCP port")
+    if set(tls_ports) - effective_ports:
         raise ValueError("tls_ports must be a subset of non-denied allow_ports")
 
     max_probes = manifest.get("max_probes")
@@ -316,6 +319,8 @@ def verify_authorization(
 
 
 def _is_forbidden_ip(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return _is_forbidden_ip(address.ipv4_mapped)
     return (
         address.is_unspecified
         or address.is_multicast
@@ -690,6 +695,20 @@ def run_active(
     }
 
 
+def _validate_output_path(args: argparse.Namespace) -> None:
+    if not args.out:
+        return
+    paths = [Path(args.inventory).resolve()]
+    if args.scope:
+        paths.append(Path(args.scope).resolve())
+    if args.authorization:
+        paths.append(Path(args.authorization).resolve())
+    if args.audit_log:
+        paths.append(Path(args.audit_log).resolve())
+    if Path(args.out).resolve() in paths:
+        raise ValueError("--out must not overwrite an input file or the audit log")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inventory", required=True)
@@ -700,6 +719,7 @@ def main() -> int:
     parser.add_argument("--out")
     args = parser.parse_args()
     try:
+        _validate_output_path(args)
         inventory = load(args.inventory)
         if args.active:
             if args.scope:
@@ -715,16 +735,6 @@ def main() -> int:
             if args.authorization or args.audit_log:
                 raise ValueError("--authorization and --audit-log require --active")
             result = analyze(inventory, load(args.scope))
-        if args.out:
-            paths = [Path(args.inventory).resolve()]
-            if args.scope:
-                paths.append(Path(args.scope).resolve())
-            if args.authorization:
-                paths.append(Path(args.authorization).resolve())
-            if args.audit_log:
-                paths.append(Path(args.audit_log).resolve())
-            if Path(args.out).resolve() in paths:
-                raise ValueError("--out must not overwrite an input file or the audit log")
         output = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
