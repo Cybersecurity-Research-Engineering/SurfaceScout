@@ -172,7 +172,9 @@ def _unique_ips(value: Any, field: str) -> set[ipaddress.IPv4Address | ipaddress
     return parsed
 
 
-def _unique_networks(value: Any, field: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+def _unique_networks(
+    value: Any, field: str, *, restrict_breadth: bool = False
+) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
     if not isinstance(value, list) or len(value) > 64:
         raise ValueError(f"authorization.{field} must be an array of at most 64 CIDR networks")
     if any(not isinstance(item, str) or not item for item in value):
@@ -181,7 +183,7 @@ def _unique_networks(value: Any, field: str) -> list[ipaddress.IPv4Network | ipa
         parsed = [ipaddress.ip_network(item, strict=True) for item in value]
     except (ValueError, TypeError) as exc:
         raise ValueError(f"authorization.{field} contains an invalid CIDR network") from exc
-    if any(
+    if restrict_breadth and any(
         (network.version == 4 and network.prefixlen < 24)
         or (network.version == 6 and network.prefixlen < 64)
         for network in parsed
@@ -265,7 +267,9 @@ def verify_authorization(
     deny_hosts = _unique_hosts(manifest.get("deny_hosts", []), "deny_hosts")
     allow_ips = _unique_ips(manifest.get("allow_ips", []), "allow_ips")
     deny_ips = _unique_ips(manifest.get("deny_ips", []), "deny_ips")
-    allow_cidrs = _unique_networks(manifest.get("allow_cidrs", []), "allow_cidrs")
+    allow_cidrs = _unique_networks(
+        manifest.get("allow_cidrs", []), "allow_cidrs", restrict_breadth=True
+    )
     deny_cidrs = _unique_networks(manifest.get("deny_cidrs", []), "deny_cidrs")
     if not allow_ips and not allow_cidrs:
         raise ValueError("authorization requires explicit allow_ips or allow_cidrs")
@@ -711,6 +715,16 @@ def main() -> int:
             if args.authorization or args.audit_log:
                 raise ValueError("--authorization and --audit-log require --active")
             result = analyze(inventory, load(args.scope))
+        if args.out:
+            paths = [Path(args.inventory).resolve()]
+            if args.scope:
+                paths.append(Path(args.scope).resolve())
+            if args.authorization:
+                paths.append(Path(args.authorization).resolve())
+            if args.audit_log:
+                paths.append(Path(args.audit_log).resolve())
+            if Path(args.out).resolve() in paths:
+                raise ValueError("--out must not overwrite an input file or the audit log")
         output = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
