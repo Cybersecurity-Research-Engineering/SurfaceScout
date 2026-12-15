@@ -388,3 +388,69 @@ def test_offline_mode_remains_network_free():
         {"allow_hosts": ["example.org"], "deny_hosts": []},
     )
     assert result["network_activity"] is False
+
+
+def test_rejects_scoped_ipv6_targets():
+    with pytest.raises(ValueError, match="bare hostname or IP address"):
+        host("fe80::1%eth0")
+
+
+def test_ipv4_mapped_ipv6_cannot_bypass_special_use_address_filter():
+    from surfacescout.cli import _is_forbidden_ip
+
+    assert _is_forbidden_ip(ipaddress.ip_address("::ffff:127.0.0.1")) is True
+    assert _is_forbidden_ip(ipaddress.ip_address("::ffff:169.254.1.1")) is True
+
+
+def test_authorization_must_allow_at_least_one_non_denied_port(monkeypatch):
+    with pytest.raises(ValueError, match="at least one non-denied"):
+        verified_policy(monkeypatch, allow_ports=[443], deny_ports=[443], tls_ports=[])
+
+
+def test_output_collision_is_checked_before_active_network_work(monkeypatch, tmp_path):
+    import surfacescout.cli as cli
+
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(
+        json.dumps({"assets": [{"host": "scan.example.org"}]}),
+        encoding="utf-8",
+    )
+    audit = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "surface-scout",
+            "--active",
+            "--inventory",
+            str(inventory),
+            "--authorization",
+            str(tmp_path / "authorization.json"),
+            "--audit-log",
+            str(audit),
+            "--out",
+            str(inventory),
+        ],
+    )
+    monkeypatch.setattr(
+        cli,
+        "run_active",
+        lambda *args, **kwargs: pytest.fail("active assessment started before output-path validation"),
+    )
+    assert cli.main() == 2
+    assert json.loads(inventory.read_text(encoding="utf-8"))["assets"][0]["host"] == "scan.example.org"
+    assert not audit.exists()
+
+
+def test_output_path_may_not_overwrite_audit_log():
+    from argparse import Namespace
+    from surfacescout.cli import _validate_output_path
+
+    args = Namespace(
+        inventory="inventory.json",
+        scope=None,
+        authorization="authorization.json",
+        audit_log="audit.jsonl",
+        out="audit.jsonl",
+    )
+    with pytest.raises(ValueError, match="must not overwrite"):
+        _validate_output_path(args)
